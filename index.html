@@ -6,6 +6,8 @@
 <title>دفتر المدرس</title>
 <meta name="description" content="دفتر المدرس: مجموعات وطلاب وحضور واشتراكات شهرية ودرجات امتحانات، بالعربي وعلى الموبايل.">
 <meta name="theme-color" content="#0f766e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="دفتر المدرس">
 <style>
@@ -57,6 +59,9 @@ button,input,select,textarea{font-family:inherit;font-size:inherit;color:inherit
 .badge.part{background:var(--warn-soft);color:var(--warn)}
 .badge.neutral{background:#eef2f6;color:var(--muted)}
 .marks{display:flex;gap:6px;margin-inline-start:auto}
+.item.col{flex-direction:column;align-items:stretch;gap:8px}
+.item.col .marks{margin-inline-start:0;width:100%}
+.item.col .mk{flex:1;min-width:0;padding:9px 6px}
 .mk{border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px 10px;font-size:13px;font-weight:700;cursor:pointer;min-width:56px}
 .mk.on.p{background:var(--ok-soft);border-color:#9fd5b0;color:var(--ok)}
 .mk.on.a{background:var(--danger-soft);border-color:#f0b4b4;color:var(--danger)}
@@ -101,6 +106,147 @@ textarea.report{min-height:180px;font-size:13.5px;line-height:1.7}
 <div id="sheet"></div>
 <div id="toast" class="toast"></div>
 <script>
+/* دفتر المدرس - بيانات تجريبية كبيرة (حتمية: نفس البذرة = نفس البيانات) */
+(function (root, factory) {
+  var api = factory();
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  root.TutorSample = api;
+})(typeof window !== 'undefined' ? window : globalThis, function () {
+  'use strict';
+
+  function rng(seed) {
+    return function () {
+      seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+      var t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+  function pad(n) { return n < 10 ? '0' + n : '' + n; }
+  function iso(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function monthOf(s) { return s.slice(0, 7); }
+  function addMonth(key, delta) {
+    var p = key.split('-'), y = +p[0], m = +p[1] - 1 + delta;
+    y += Math.floor(m / 12); m = ((m % 12) + 12) % 12;
+    return y + '-' + pad(m + 1);
+  }
+
+  var FIRST = ['أحمد', 'محمد', 'محمود', 'مصطفى', 'كريم', 'عمر', 'يوسف', 'زياد', 'طارق', 'خالد', 'حسن', 'إبراهيم', 'سيد', 'عادل', 'فتحي', 'رمضان', 'أنس', 'مروان', 'شريف', 'وليد',
+    'مريم', 'سلمى', 'نور', 'حبيبة', 'ملك', 'سارة', 'ياسمين', 'فاطمة', 'هبة', 'رنا', 'دعاء', 'آية', 'منة', 'إسراء', 'بسنت', 'جنى', 'لمار', 'ريتاج', 'شهد', 'فرح'];
+  var LAST = ['سيد', 'حسن', 'عبد الله', 'محمود', 'إبراهيم', 'علي', 'فتحي', 'الشرقاوي', 'الجندي', 'عبد العال', 'الشاذلي', 'منصور', 'عوض', 'سالم', 'الديب', 'غانم', 'بدوي', 'الشامي', 'قنديل', 'الزيات',
+    'طه', 'صابر', 'النجار', 'الحداد', 'الطحاوي', 'عبد الرحمن', 'الحلواني', 'رزق', 'سليمان', 'فايد'];
+
+  var GROUPS = [
+    { name: 'رياضيات - أولى ثانوي', subject: 'رياضيات', grade: 'أولى ثانوي', fee: 350, days: [6, 2], time: '16:00', place: 'سنتر النور' },
+    { name: 'رياضيات - تانية ثانوي', subject: 'رياضيات', grade: 'تانية ثانوي', fee: 400, days: [0, 3], time: '17:30', place: 'سنتر النور' },
+    { name: 'فيزياء - تالتة ثانوي', subject: 'فيزياء', grade: 'تالتة ثانوي', fee: 500, days: [1, 4], time: '18:00', place: 'سنتر النور' },
+    { name: 'كيمياء - تانية ثانوي', subject: 'كيمياء', grade: 'تانية ثانوي', fee: 400, days: [6, 3], time: '14:00', place: 'سنتر الأمل' },
+    { name: 'لغة عربية - تالتة إعدادي', subject: 'لغة عربية', grade: 'تالتة إعدادي', fee: 300, days: [0, 4], time: '15:00', place: 'سنتر الأمل' },
+    { name: 'إنجليزي - أولى إعدادي', subject: 'إنجليزي', grade: 'أولى إعدادي', fee: 300, days: [1, 5], time: '16:30', place: 'سنتر الأمل' },
+    { name: 'تأسيس حساب - رابعة ابتدائي', subject: 'حساب', grade: 'رابعة ابتدائي', fee: 250, days: [2, 5], time: '14:30', place: 'البيت' },
+    { name: 'علوم - خامسة ابتدائي', subject: 'علوم', grade: 'خامسة ابتدائي', fee: 250, days: [3, 6], time: '13:00', place: 'البيت' }
+  ];
+
+  function make() {
+    var rand = rng(20261219);
+    var pick = function (arr) { return arr[Math.floor(rand() * arr.length)]; };
+    var st = {
+      version: 1, tutor: { name: 'أ. محمود عبد العال', phone: '01012345678' },
+      groups: [], students: [], sessions: [], payments: [], exams: [],
+      meta: { created: '2026-09-01T10:00:00.000Z', sample: true, lastBackup: null }
+    };
+    var usedNames = {};
+    GROUPS.forEach(function (g, gi) {
+      var gid = 'g-' + (gi + 1);
+      st.groups.push({ id: gid, name: g.name, subject: g.subject, grade: g.grade, fee: g.fee, days: g.days, time: g.time, place: g.place });
+    });
+
+    // 60 students spread over the 8 groups
+    var sid = 0;
+    st.groups.forEach(function (g, gi) {
+      var count = gi === 2 || gi === 1 ? 9 : 7; // bigger senior groups
+      for (var i = 0; i < count; i++) {
+        var name = pick(FIRST) + ' ' + pick(LAST);
+        var guard = 0;
+        while (usedNames[name] && guard++ < 40) name = pick(FIRST) + ' ' + pick(LAST);
+        usedNames[name] = true;
+        sid++;
+        var joinedDay = Math.floor(rand() * 60);
+        var joined = iso(new Date(2026, 8, 1 + joinedDay));
+        st.students.push({
+          id: 's' + sid, name: name, groupId: g.id,
+          phone: '01' + (rand() < 0.5 ? '0' : '1') + Math.floor(10000000 + rand() * 89999999),
+          fee: rand() < 0.08 ? Math.max(150, g.fee - 50) : null,
+          notes: rand() < 0.18 ? pick(['محتاج متابعة في الواجب', 'بيتأخر عن الحصة', 'مستواه اتحسن الشهر ده', 'ولي الأمر بيسأل عن الغياب', 'شاطر في الجبر']) : '',
+          active: true, joined: joined
+        });
+      }
+    });
+
+    // sessions from September to mid-December on each group's days
+    var start = new Date(2026, 8, 1), end = new Date(2026, 11, 19);
+    st.groups.forEach(function (g) {
+      var list = st.students.filter(function (s) { return s.groupId === g.id; });
+      for (var d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+        if (g.days.indexOf(d.getDay()) === -1) continue;
+        var date = iso(d);
+        var marks = {};
+        var any = false;
+        list.forEach(function (s) {
+          if (s.joined > date) return;
+          var r = rand();
+          var mark = r < 0.09 ? 'a' : (r < 0.15 ? 'l' : 'p');
+          marks[s.id] = mark;
+          any = true;
+        });
+        if (any) st.sessions.push({ id: 'ses-' + g.id + '-' + date, groupId: g.id, date: date, marks: marks });
+      }
+    });
+
+    // payments September..December
+    var months = ['2026-09', '2026-10', '2026-11', '2026-12'];
+    st.students.forEach(function (s) {
+      var g = st.groups.filter(function (x) { return x.id === s.groupId; })[0];
+      var fee = s.fee == null ? g.fee : s.fee;
+      var joinMonth = monthOf(s.joined);
+      months.forEach(function (m) {
+        if (m < joinMonth) return;
+        var r = rand();
+        if (r < 0.78) {
+          var day = 1 + Math.floor(rand() * 12);
+          st.payments.push({ id: 'pay-' + s.id + '-' + m, studentId: s.id, month: m, amount: fee, date: m + '-' + pad(day), note: '' });
+        } else if (r < 0.9) {
+          var part = Math.round(fee * (0.3 + rand() * 0.4) / 10) * 10;
+          st.payments.push({ id: 'pay-' + s.id + '-' + m, studentId: s.id, month: m, amount: part, date: m + '-' + pad(1 + Math.floor(rand() * 25)), note: 'دفع جزء' });
+        }
+      });
+    });
+
+    // exams: two per group
+    var examNames = ['امتحان الشهر الأول', 'امتحان الشهر التاني', 'كويز سريع', 'امتحان الباب الأول', 'امتحان الباب التاني'];
+    st.groups.forEach(function (g, gi) {
+      var list = st.students.filter(function (s) { return s.groupId === g.id; });
+      var dates = ['2026-10-12', '2026-11-16', '2026-12-07'];
+      for (var k = 0; k < 2; k++) {
+        var max = g.grade.indexOf('ثانوي') !== -1 ? 30 : 20;
+        var grades = {};
+        list.forEach(function (s) {
+          if (rand() < 0.12) return; // some missed the exam
+          grades[s.id] = Math.round(max * (0.4 + rand() * 0.58) * 2) / 2;
+        });
+        st.exams.push({
+          id: 'ex-' + (gi + 1) + '-' + k, groupId: g.id,
+          name: examNames[(gi + k) % examNames.length], date: dates[k + 1] || dates[0], max: max, grades: grades
+        });
+      }
+    });
+
+    return st;
+  }
+
+  return { make: make };
+});
+
 /* دفتر المدرس - طبقة البيانات والحسابات (نقية، تعمل في المتصفح وفي نود) */
 (function (root, factory) {
   var api = factory();
@@ -112,7 +258,7 @@ textarea.report{min-height:180px;font-size:13.5px;line-height:1.7}
   var DB_KEY = 'tutorbook.v1';
   var DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
   var MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
-  var MARKS = { p: 'حاضر', a: 'غائب', l: 'متأخر' };
+  var MARKS = { p: 'حاضر', a: 'غائب', l: 'متأخر', m: 'تعويض' };
 
   function uid(prefix) {
     return (prefix || 'id') + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
@@ -137,7 +283,7 @@ textarea.report{min-height:180px;font-size:13.5px;line-height:1.7}
   function emptyState() {
     return {
       version: 1, tutor: { name: '', phone: '' }, groups: [], students: [],
-      sessions: [], payments: [], exams: [], meta: { created: new Date().toISOString() }
+      sessions: [], payments: [], exams: [], meta: { created: new Date().toISOString(), sample: false, lastBackup: null }
     };
   }
 
@@ -214,7 +360,29 @@ textarea.report{min-height:180px;font-size:13.5px;line-height:1.7}
     var paid = paidIn(state, student.id, month);
     var remaining = Math.round((expected - paid) * 100) / 100;
     var status = paid <= 0 ? 'unpaid' : (remaining > 0 ? 'partial' : (remaining < 0 ? 'over' : 'paid'));
-    return { expected: expected, paid: paid, remaining: remaining, status: status };
+    var old = arrears(state, student, month);
+    var totalDue = Math.max(0, Math.round((old + remaining) * 100) / 100);
+    return { expected: expected, paid: paid, remaining: remaining, status: status, arrears: old, totalDue: totalDue };
+  }
+  function monthsRange(from, to) {
+    var out = [], m = from, guard = 0;
+    while (m < to && guard++ < 120) { out.push(m); m = addMonths(m, 1); }
+    return out;
+  }
+  function arrears(state, student, month) {
+    if (!student) return 0;
+    var from = student.joined ? monthKey(student.joined) : null;
+    if (!from) {
+      var ms = state.payments.filter(function (p) { return p.studentId === student.id; })
+        .map(function (p) { return p.month; }).sort();
+      from = ms.length ? ms[0] : month;
+    }
+    var fee = feeOf(state, student), total = 0;
+    monthsRange(from, month).forEach(function (m) {
+      var r = fee - paidIn(state, student.id, m);
+      if (r > 0) total += r;
+    });
+    return Math.round(total * 100) / 100;
   }
   function addPayment(state, studentId, month, amount, date, note) {
     var p = { id: uid('pay'), studentId: studentId, month: month, amount: Math.round(num(amount) * 100) / 100, date: date || todayISO(), note: note || '' };
@@ -227,16 +395,20 @@ textarea.report{min-height:180px;font-size:13.5px;line-height:1.7}
       if (s.active === false) return false;
       return groupId ? s.groupId === groupId : true;
     });
-    var expected = 0, paid = 0, unpaidCount = 0, partialCount = 0;
+    var expected = 0, paid = 0, unpaidCount = 0, partialCount = 0, arrearsTotal = 0, debtors = 0;
     list.forEach(function (s) {
       var m = studentMonth(state, s, month);
-      expected += m.expected; paid += m.paid;
+      expected += m.expected; paid += m.paid; arrearsTotal += m.arrears;
+      if (m.totalDue > 0) debtors++;
       if (m.status === 'unpaid') unpaidCount++;
       if (m.status === 'partial') partialCount++;
     });
     return {
       students: list.length, expected: expected, paid: paid,
       remaining: Math.round((expected - paid) * 100) / 100,
+      arrears: Math.round(arrearsTotal * 100) / 100,
+      totalDue: Math.round((expected - paid + arrearsTotal) * 100) / 100,
+      debtors: debtors,
       unpaidCount: unpaidCount, partialCount: partialCount,
       collectedRate: expected > 0 ? Math.round((paid / expected) * 100) : 0
     };
@@ -259,25 +431,30 @@ textarea.report{min-height:180px;font-size:13.5px;line-height:1.7}
     if (!mark) delete s.marks[studentId]; else s.marks[studentId] = mark;
     return s;
   }
+  function setAllMarks(state, groupId, date, mark) {
+    var s = ensureSession(state, groupId, date);
+    studentsOf(state, groupId).forEach(function (st) { if (mark) s.marks[st.id] = mark; else delete s.marks[st.id]; });
+    return s;
+  }
   function attendanceFor(state, studentId, month) {
     var student = getStudent(state, studentId);
-    var present = 0, absent = 0, late = 0;
+    var present = 0, absent = 0, late = 0, makeup = 0;
     state.sessions.forEach(function (s) {
       if (month && monthKey(s.date) !== month) return;
       if (student && s.groupId !== student.groupId) return;
       var m = s.marks[studentId];
-      if (m === 'p') present++; else if (m === 'a') absent++; else if (m === 'l') late++;
+      if (m === 'p') present++; else if (m === 'a') absent++; else if (m === 'l') late++; else if (m === 'm') makeup++;
     });
-    var total = present + absent + late;
-    return { present: present, absent: absent, late: late, total: total, rate: total ? Math.round(((present + late) / total) * 100) : null };
+    var total = present + absent + late + makeup;
+    return { present: present, absent: absent, late: late, makeup: makeup, total: total, rate: total ? Math.round(((present + late + makeup) / total) * 100) : null };
   }
   function groupAttendance(state, groupId, date) {
     var s = sessionFor(state, groupId, date);
     var list = studentsOf(state, groupId);
-    var counts = { p: 0, a: 0, l: 0, none: 0 };
+    var counts = { p: 0, a: 0, l: 0, m: 0, none: 0 };
     list.forEach(function (st) {
       var m = s && s.marks[st.id];
-      if (m === 'p' || m === 'a' || m === 'l') counts[m]++; else counts.none++;
+      if (m === 'p' || m === 'a' || m === 'l' || m === 'm') counts[m]++; else counts.none++;
     });
     return counts;
   }
@@ -315,6 +492,45 @@ textarea.report{min-height:180px;font-size:13.5px;line-height:1.7}
     return exam;
   }
 
+  /* ---------- receipts, statements, schedule ---------- */
+  function receiptText(state, student, payment) {
+    var g = groupOf(state, student);
+    var m = studentMonth(state, student, payment.month);
+    var lines = [];
+    lines.push('وصل استلام - ' + (state.tutor.name || 'دفتر المدرس'));
+    lines.push('استلمت من ' + student.name + ' مبلغ ' + money(payment.amount) + ' جنيه');
+    lines.push('عن شهر ' + monthLabel(payment.month) + (g ? ' - ' + g.name : ''));
+    lines.push('تاريخ الدفع: ' + payment.date.split('-').reverse().join('/'));
+    lines.push('المطلوب للشهر: ' + money(m.expected) + ' جنيه · المدفوع: ' + money(m.paid) + ' جنيه');
+    lines.push(m.remaining > 0 ? 'المتبقي من الشهر: ' + money(m.remaining) + ' جنيه' : 'الشهر مسدد بالكامل');
+    if (m.arrears > 0) lines.push('متأخرات شهور سابقة: ' + money(m.arrears) + ' جنيه · إجمالي المستحق: ' + money(m.totalDue) + ' جنيه');
+    return lines.join('\n');
+  }
+  function attendanceStatement(state, studentId, month) {
+    var s = getStudent(state, studentId);
+    if (!s) return '';
+    var g = groupOf(state, s);
+    var rows = state.sessions.filter(function (se) { return se.groupId === s.groupId && se.marks[s.id]; })
+      .sort(function (a, b) { return String(a.date).localeCompare(String(b.date)); });
+    var lines = ['كشف حضور ' + s.name + (g ? ' - ' + g.name : '')];
+    var a = attendanceFor(state, s.id, month);
+    lines.push('الشهر: ' + (month ? monthLabel(month) : 'كل الفترة') + ' · حضور ' + (a.present + a.late + a.makeup) + ' · غياب ' + a.absent + (a.makeup ? ' (منها ' + a.makeup + ' تعويض)' : ''));
+    rows.forEach(function (se) {
+      if (month && monthKey(se.date) !== month) return;
+      lines.push(se.date.split('-').reverse().join('/') + ' (' + dayName(se.date) + '): ' + MARKS[se.marks[s.id]]);
+    });
+    return lines.join('\n');
+  }
+  function scheduleConflicts(state, group) {
+    var out = [];
+    (state.groups || []).forEach(function (o) {
+      if (o.id === group.id) return;
+      var shared = (o.days || []).filter(function (d) { return (group.days || []).indexOf(d) !== -1; });
+      if (shared.length && String(o.time || '') === String(group.time || '')) out.push({ group: o, days: shared });
+    });
+    return out;
+  }
+
   /* ---------- messages ---------- */
   function absenceMessage(state, student, date) {
     var g = groupOf(state, student);
@@ -326,9 +542,10 @@ textarea.report{min-height:180px;font-size:13.5px;line-height:1.7}
     var g = groupOf(state, student);
     var m = studentMonth(state, student, month);
     var head = 'السلام عليكم، تذكير باشتراك ' + student.name + ' لشهر ' + monthLabel(month) + ' في ' + (g ? g.name : 'المجموعة') + '.';
-    if (m.status === 'paid') return head + ' الاشتراك متسدد بالكامل، شكرًا ليكم.';
-    if (m.status === 'over') return head + ' فيه زيادة ' + money(-m.remaining) + ' جنيه مدفوعة، هنحسبها مع الشهر الجاي.';
-    return head + ' المتبقي ' + money(m.remaining) + ' جنيه من أصل ' + money(m.expected) + ' جنيه. شكرًا ليكم.';
+    var old = m.arrears > 0 ? ' وكمان متأخرات شهور سابقة ' + money(m.arrears) + ' جنيه (إجمالي ' + money(m.totalDue) + ' جنيه).' : '';
+    if (m.status === 'paid') return head + ' الاشتراك متسدد بالكامل، شكرًا ليكم.' + old;
+    if (m.status === 'over') return head + ' فيه زيادة ' + money(-m.remaining) + ' جنيه مدفوعة، هنحسبها مع الشهر الجاي.' + old;
+    return head + ' المتبقي ' + money(m.remaining) + ' جنيه من أصل ' + money(m.expected) + ' جنيه.' + old + ' شكرًا ليكم.';
   }
   function reportText(state, studentId, month) {
     var s = getStudent(state, studentId);
@@ -344,10 +561,11 @@ textarea.report{min-height:180px;font-size:13.5px;line-height:1.7}
     var lines = [];
     lines.push('تقرير ' + s.name + ' - ' + monthLabel(month));
     lines.push('المجموعة: ' + (g ? g.name : '-') + (g && g.subject ? ' / ' + g.subject : ''));
-    lines.push('الحضور: ' + att.present + ' حضور، ' + att.late + ' متأخر، ' + att.absent + ' غياب' +
+    lines.push('الحضور: ' + att.present + ' حضور، ' + att.late + ' متأخر، ' + att.makeup + ' تعويض، ' + att.absent + ' غياب' +
       (att.rate == null ? '' : ' (نسبة الحضور ' + att.rate + '%)'));
     lines.push('الاشتراك: ' + money(m.paid) + ' مدفوع من ' + money(m.expected) + '، ' +
       (m.remaining > 0 ? 'المتبقي ' + money(m.remaining) : 'مسدد بالكامل'));
+    if (m.arrears > 0) lines.push('متأخرات شهور سابقة: ' + money(m.arrears) + ' جنيه (إجمالي المستحق ' + money(m.totalDue) + ')');
     if (graded.length) {
       lines.push('الدرجات:');
       graded.forEach(function (e) { lines.push('- ' + e.name + ': ' + e.score + ' من ' + e.max); });
@@ -374,6 +592,11 @@ textarea.report{min-height:180px;font-size:13.5px;line-height:1.7}
 
   /* ---------- sample ---------- */
   function sampleState() {
+    var maker = (typeof module !== 'undefined' && module.exports) ? require('./sample.js')
+      : (typeof window !== 'undefined' ? window.TutorSample : globalThis.TutorSample);
+    return maker.make();
+  }
+  function sampleStateOld() {
     var st = emptyState();
     st.tutor = { name: 'أ. محمود', phone: '01000000000' };
     var g1 = { id: 'g-math', name: 'مجموعة الرياضيات - تانية ثانوي', subject: 'رياضيات', grade: 'تانية ثانوي', fee: 400, days: [6, 2], time: '16:00', place: 'سنتر النور' };
@@ -419,10 +642,12 @@ textarea.report{min-height:180px;font-size:13.5px;line-height:1.7}
     groupOf: groupOf, studentsOf: studentsOf, getStudent: getStudent,
     validateGroup: validateGroup, validateStudent: validateStudent,
     feeOf: feeOf, paidIn: paidIn, studentMonth: studentMonth, addPayment: addPayment, monthTotals: monthTotals,
-    sessionFor: sessionFor, ensureSession: ensureSession, setMark: setMark,
+    arrears: arrears, monthsRange: monthsRange,
+    sessionFor: sessionFor, ensureSession: ensureSession, setMark: setMark, setAllMarks: setAllMarks,
     attendanceFor: attendanceFor, groupAttendance: groupAttendance, todaysGroups: todaysGroups,
     examsOf: examsOf, examStats: examStats, setGrade: setGrade,
     absenceMessage: absenceMessage, feeMessage: feeMessage, reportText: reportText,
+    receiptText: receiptText, attendanceStatement: attendanceStatement, scheduleConflicts: scheduleConflicts,
     parseImport: parseImport
   };
 });
@@ -459,10 +684,20 @@ textarea.report{min-height:180px;font-size:13.5px;line-height:1.7}
     return false;
   }
   var toastTimer = null;
-  function toast(msg) {
-    toastEl.innerHTML = '<div>' + esc(msg) + '</div>';
+  var undoFn = null;
+  function toast(msg, action) {
+    undoFn = action && action.fn ? action.fn : null;
+    toastEl.innerHTML = '<div>' + esc(msg) +
+      (undoFn ? ' <button data-act="undo" style="border:0;background:#334155;color:#fff;border-radius:999px;padding:4px 10px;font-weight:700;margin-inline-start:8px;cursor:pointer">' + esc(action.label || 'تراجع') + '</button>' : '') +
+      '</div>';
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { toastEl.innerHTML = ''; }, 2200);
+    toastTimer = setTimeout(function () { toastEl.innerHTML = ''; undoFn = null; }, action ? 6000 : 2200);
+  }
+  function runUndo() { if (undoFn) { var f = undoFn; undoFn = null; toastEl.innerHTML = ''; f(); } }
+  function daysSince(isoDate) {
+    if (!isoDate) return null;
+    var then = new Date(isoDate + 'T12:00:00').getTime();
+    return Math.floor((Date.now() - then) / 86400000);
   }
   function sheet(html) { sheetEl.innerHTML = '<div class="sheet-wrap"><div class="sheet"><button class="close" data-act="close-sheet">✕</button>' + html + '</div></div>'; }
   function closeSheet() { sheetEl.innerHTML = ''; }
@@ -524,16 +759,26 @@ textarea.report{min-height:180px;font-size:13.5px;line-height:1.7}
     });
     var rate = att.t ? Math.round((att.p / att.t) * 100) : null;
     var today = L.todaysGroups(S, L.todayISO());
-    var need = S.students.filter(function (s) { return L.studentMonth(S, s, month).remaining > 0; })
-      .sort(function (a, b) { return L.studentMonth(S, b, month).remaining - L.studentMonth(S, a, month).remaining; });
+    var need = S.students.filter(function (s) { return L.studentMonth(S, s, month).totalDue > 0; })
+      .sort(function (a, b) { return L.studentMonth(S, b, month).totalDue - L.studentMonth(S, a, month).totalDue; });
 
     var html = '<div class="top"><div class="grow"><h1>' + (S.tutor.name ? esc(S.tutor.name) : 'دفتر المدرس') + '</h1><div class="sub">' + esc(arToday()) + '</div></div>' +
       '<button class="iconbtn" data-act="tab" data-tab="more">⋯</button></div>';
 
+    if (S.meta && S.meta.sample) {
+      html += '<div class="card" style="background:#fff7e6;border:1px solid #f2d59b"><div class="row"><div class="grow"><b>دي بيانات تجريبية</b>' +
+        '<div class="muted small">٦٠ طالب و٨ مجموعات وشهور حضور واشتراكات، عشان تشوف البرنامج مليان. مش بيانات حقيقية.</div></div>' +
+        '<button class="btn sm" data-act="clear-sample">امسحها</button></div></div>';
+    } else if (S.students.length && (S.meta.lastBackup == null || daysSince(S.meta.lastBackup) > 7)) {
+      html += '<div class="card" style="background:#eef6ff;border:1px solid #c9dff7"><div class="row"><div class="grow"><b>خد نسخة احتياطية</b>' +
+        '<div class="muted small">' + (S.meta.lastBackup ? 'آخر نسخة من ' + daysSince(S.meta.lastBackup) + ' يوم' : 'لسه معملتش نسخة') + '. لو الموبايل اتغير أو اتمسح، النسخة دي هي اللي ترجع بيها بياناتك.</div></div>' +
+        '<button class="btn sm" data-act="export">نسخة</button></div></div>';
+    }
+
     html += '<div class="stats">' +
       '<div class="stat"><b data-t="students-count">' + S.students.filter(function (s) { return s.active !== false; }).length + '</b><span>طالب</span></div>' +
       '<div class="stat"><b data-t="month-paid">' + L.money(tot.paid) + ' ج</b><span>محصل ' + L.monthLabel(month) + '</span></div>' +
-      '<div class="stat"><b data-t="month-due">' + L.money(tot.remaining) + ' ج</b><span>متأخرات الشهر</span></div>' +
+      '<div class="stat"><b data-t="month-due">' + L.money(tot.totalDue) + ' ج</b><span>إجمالي المتأخرات</span></div>' +
       '<div class="stat"><b data-t="att-rate">' + (rate == null ? '—' : rate + '%') + '</b><span>حضور الشهر</span></div>' +
       '</div>';
 
@@ -547,13 +792,14 @@ textarea.report{min-height:180px;font-size:13.5px;line-height:1.7}
     }).join('') + '</div>';
     html += '</div>';
 
-    html += '<div class="card"><h2>متابعة الاشتراكات</h2>';
+    html += '<div class="card"><div class="row"><h2 class="grow">متابعة الاشتراكات</h2>' +
+      (need.length ? '<button class="linkbtn" data-act="debtors">كل المتأخرين (' + need.length + ')</button>' : '') + '</div>';
     if (!need.length) html += '<div class="empty">كل الطلاب مسددين الشهر ده 👌</div>';
     else html += '<div class="list">' + need.slice(0, 6).map(function (s) {
       var m = L.studentMonth(S, s, month);
       var g = L.groupOf(S, s);
       return '<div class="item"><div class="grow"><div class="name">' + esc(s.name) + '</div><div class="meta">' +
-        esc(g ? g.name : '') + ' · متبقي ' + money(m.remaining) + '</div></div>' +
+        esc(g ? g.name : '') + ' · عليه ' + money(m.totalDue) + '</div></div>' +
         (s.phone ? '<button class="btn sm ghost" data-act="wa-fee" data-id="' + s.id + '">تذكير</button>' : '<span class="badge due">مفيش رقم</span>') +
         '</div>';
     }).join('') + '</div>';
@@ -590,6 +836,7 @@ textarea.report{min-height:180px;font-size:13.5px;line-height:1.7}
     if (H[name]) { H[name](el, ev); return; }
     if (name === 'tab') { UI.studentId = null; UI.examId = null; go(el.dataset.tab); return; }
     if (name === 'close-sheet') { closeSheet(); return; }
+    if (name === 'undo') { runUndo(); return; }
   }
 
   document.addEventListener('click', function (ev) {
@@ -606,7 +853,7 @@ textarea.report{min-height:180px;font-size:13.5px;line-height:1.7}
     set state(v) { S = v; },
     get ui() { return UI; },
     render: render, save: save, load: load, go: go, toast: toast, sheet: sheet, closeSheet: closeSheet,
-    esc: esc, money: money, arDate: arDate,
+    esc: esc, money: money, arDate: arDate, daysSince: daysSince, runUndo: runUndo,
     booted: false,
     boot: function () {
       if (window.App.booted) return;
@@ -657,6 +904,7 @@ textarea.report{min-height:180px;font-size:13.5px;line-height:1.7}
       '<div style="text-align:center"><div class="muted small">حاضر</div><b data-t="att-p" style="color:var(--ok)">' + counts.p + '</b></div>' +
       '<div style="text-align:center"><div class="muted small">غايب</div><b data-t="att-a" style="color:var(--danger)">' + counts.a + '</b></div>' +
       '<div style="text-align:center"><div class="muted small">متأخر</div><b data-t="att-l" style="color:var(--warn)">' + counts.l + '</b></div>' +
+      '<div style="text-align:center"><div class="muted small">تعويض</div><b data-t="att-m" style="color:var(--brand)">' + counts.m + '</b></div>' +
       '<div style="text-align:center"><button class="linkbtn" data-act="att-today">النهارده</button></div>' +
       '</div></div>';
 
@@ -665,16 +913,17 @@ textarea.report{min-height:180px;font-size:13.5px;line-height:1.7}
     } else {
       html += '<div class="card"><h2>سجل الحضور</h2><div class="list">' + list.map(function (s) {
         var m = sess && sess.marks[s.id];
-        return '<div class="item" data-row="' + s.id + '"><div class="grow"><div class="name">' + esc(s.name) + '</div>' +
+        return '<div class="item col" data-row="' + s.id + '"><div class="grow"><div class="name">' + esc(s.name) + '</div>' +
           '<div class="meta">' + (m ? L.MARKS[m] : 'لسه مسجلناش') + '</div></div>' +
           '<div class="marks">' +
-          ['p', 'a', 'l'].map(function (k) {
+          ['p', 'a', 'l', 'm'].map(function (k) {
             return '<button class="mk ' + k + (m === k ? ' on' : '') + '" data-act="mark" data-group="' + gid + '" data-date="' + esc(UI.attDate) + '" data-id="' + s.id + '" data-mark="' + k + '">' + L.MARKS[k] + '</button>';
           }).join('') + '</div></div>';
       }).join('') + '</div></div>';
 
       html += '<div class="row" style="margin-bottom:12px">' +
-        '<button class="btn ghost wide" data-act="absence-msgs" data-group="' + gid + '" data-date="' + esc(UI.attDate) + '">رسايل الغياب (' + counts.a + ')</button></div>';
+        '<button class="btn ghost wide" data-act="absence-msgs" data-group="' + gid + '" data-date="' + esc(UI.attDate) + '">رسايل الغياب (' + counts.a + ')</button>' +
+        '<button class="btn plain" data-act="mark-all" data-group="' + gid + '" data-date="' + esc(UI.attDate) + '">الكل حاضر</button></div>';
     }
     return html;
   }
@@ -700,9 +949,11 @@ textarea.report{min-height:180px;font-size:13.5px;line-height:1.7}
       '<div class="hr"></div>' +
       '<div class="kv"><span class="muted">المتوقع</span><b data-t="fee-expected">' + money(tot.expected) + '</b></div>' +
       '<div class="kv"><span class="muted">المحصل</span><b data-t="fee-paid" style="color:var(--ok)">' + money(tot.paid) + '</b></div>' +
-      '<div class="kv"><span class="muted">المتبقي</span><b data-t="fee-remaining" style="color:var(--danger)">' + money(tot.remaining) + '</b></div>' +
+      '<div class="kv"><span class="muted">المتبقي من الشهر</span><b data-t="fee-remaining" style="color:var(--danger)">' + money(tot.remaining) + '</b></div>' +
+      '<div class="kv"><span class="muted">متأخرات شهور سابقة</span><b data-t="fee-arrears" style="color:var(--danger)">' + money(tot.arrears) + '</b></div>' +
+      '<div class="kv"><span class="muted">الإجمالي المستحق</span><b data-t="fee-total-due">' + money(tot.totalDue) + '</b></div>' +
       '<div class="bar" style="margin-top:8px"><i style="width:' + Math.min(100, tot.collectedRate) + '%"></i></div>' +
-      '<div class="progress-row"><span>' + tot.collectedRate + '% محصل</span><span>' + tot.unpaidCount + ' مش دافع · ' + tot.partialCount + ' دفع جزء</span></div>' +
+      '<div class="progress-row"><span>' + tot.collectedRate + '% محصل</span><span>' + tot.debtors + ' عليهم متأخرات من ' + tot.students + '</span></div>' +
       '</div>';
 
     html += '<div class="chips"><button class="chip ' + (!gid ? 'on' : '') + '" data-act="fee-group" data-group="">كل المجموعات</button>' +
@@ -716,12 +967,12 @@ textarea.report{min-height:180px;font-size:13.5px;line-height:1.7}
       html += '<div class="list">' + list.map(function (s) {
         var m = L.studentMonth(S, s, month);
         var g = L.groupOf(S, s);
-        var badge = m.status === 'paid' ? '<span class="badge ok">مسدد</span>' :
-          m.status === 'partial' ? '<span class="badge part">متبقي ' + L.money(m.remaining) + '</span>' :
-            m.status === 'over' ? '<span class="badge neutral">زيادة ' + L.money(-m.remaining) + '</span>' :
-              '<span class="badge due">مش دافع</span>';
+        var badge = m.totalDue <= 0 ? '<span class="badge ok">مسدد</span>' :
+          m.totalDue >= m.expected ? '<span class="badge due">عليه ' + L.money(m.totalDue) + '</span>' :
+            '<span class="badge part">عليه ' + L.money(m.totalDue) + '</span>';
         return '<div class="item" data-act="pay-sheet" data-id="' + s.id + '"><div class="grow"><div class="name">' + esc(s.name) + '</div>' +
-          '<div class="meta">' + esc(g ? g.name : '') + ' · ' + L.money(m.paid) + ' من ' + L.money(m.expected) + '</div></div>' + badge + '</div>';
+          '<div class="meta">' + esc(g ? g.name : '') + ' · دفع ' + L.money(m.paid) + ' من ' + L.money(m.expected) +
+          (m.arrears > 0 ? ' · سابق ' + L.money(m.arrears) : '') + '</div></div>' + badge + '</div>';
       }).join('') + '</div>';
     }
     return html;
@@ -780,13 +1031,14 @@ textarea.report{min-height:180px;font-size:13.5px;line-height:1.7}
     var payments = S.payments.filter(function (p) { return p.studentId === s.id; })
       .sort(function (x, y) { return String(y.date).localeCompare(String(x.date)); }).slice(0, 5);
     var sessions = S.sessions.filter(function (se) { return se.groupId === s.groupId && se.marks[s.id]; })
-      .sort(function (x, y) { return String(y.date).localeCompare(String(x.date)); }).slice(0, 6);
+      .sort(function (x, y) { return String(y.date).localeCompare(String(x.date)); });
 
     var html = '<div class="top"><button class="iconbtn" data-act="back-students">‹</button><div class="grow"><h1>' + esc(s.name) + '</h1>' +
       '<div class="sub">' + esc(g ? g.name : 'بدون مجموعة') + (g && g.subject ? ' · ' + esc(g.subject) : '') + '</div></div></div>';
 
     html += '<div class="row" style="flex-wrap:wrap;margin-bottom:12px">' +
       '<button class="btn sm ghost" data-act="wa-fee" data-id="' + s.id + '">واتساب ولي الأمر</button>' +
+      '<button class="btn sm plain" data-act="statement" data-id="' + s.id + '">كشف الحضور</button>' +
       '<button class="btn sm plain" data-act="report" data-id="' + s.id + '">تقرير الشهر</button>' +
       '<button class="btn sm plain" data-act="edit-student" data-id="' + s.id + '">تعديل</button></div>';
 
@@ -799,11 +1051,14 @@ textarea.report{min-height:180px;font-size:13.5px;line-height:1.7}
       '<div class="kv"><span class="muted">المطلوب</span><b>' + money(m.expected) + '</b></div>' +
       '<div class="kv"><span class="muted">المدفوع</span><b>' + money(m.paid) + '</b></div>' +
       '<div class="kv"><span class="muted">الحالة</span><b>' + (m.status === 'paid' ? 'مسدد' : m.status === 'partial' ? 'دفع جزء' : m.status === 'over' ? 'دفع زيادة' : 'مش دافع') + '</b></div>' +
+      (m.arrears > 0 ? '<div class="kv"><span class="muted">متأخرات شهور سابقة</span><b style="color:var(--danger)" data-t="st-arrears">' + money(m.arrears) + '</b></div>' : '') +
+      '<div class="kv"><span class="muted">إجمالي المستحق</span><b data-t="st-total-due">' + money(m.totalDue) + '</b></div>' +
       '<button class="btn wide" style="margin-top:10px" data-act="pay-sheet" data-id="' + s.id + '">تسجيل دفع</button>';
     if (payments.length) {
       html += '<div class="hr"></div><div class="muted small" style="margin-bottom:6px">آخر المدفوعات</div>' +
         payments.map(function (p) {
-          return '<div class="kv"><span>' + esc(A.arDate(p.date)) + ' · ' + esc(L.monthLabel(p.month)) + '</span><b>' + money(p.amount) + '</b></div>';
+          return '<div class="kv"><span>' + esc(A.arDate(p.date)) + ' · ' + esc(L.monthLabel(p.month)) + '</span>' +
+            '<b>' + money(p.amount) + '</b><button class="linkbtn" data-act="del-payment" data-id="' + p.id + '" aria-label="حذف الدفع">✕</button></div>';
         }).join('');
     }
     html += '</div>';
@@ -811,7 +1066,8 @@ textarea.report{min-height:180px;font-size:13.5px;line-height:1.7}
     html += '<div class="card"><h2>الحضور</h2>' +
       '<div class="kv"><span class="muted">حاضر</span><b>' + a.present + '</b></div>' +
       '<div class="kv"><span class="muted">متأخر</span><b>' + a.late + '</b></div>' +
-      '<div class="kv"><span class="muted">غايب</span><b>' + a.absent + '</b></div>';
+      '<div class="kv"><span class="muted">غايب</span><b>' + a.absent + '</b></div>' +
+      (a.makeup ? '<div class="kv"><span class="muted">تعويض</span><b>' + a.makeup + '</b></div>' : '');
     if (sessions.length) {
       html += '<div class="hr"></div>' + sessions.map(function (se) {
         var mk = se.marks[s.id];
@@ -877,14 +1133,16 @@ textarea.report{min-height:180px;font-size:13.5px;line-height:1.7}
       '<div class="field"><label>اسمك</label><input id="setName" value="' + esc(S.tutor.name || '') + '" data-change="tutor-name"></div>' +
       '<div class="field"><label>رقم واتساب بتاعك</label><input id="setPhone" inputmode="tel" value="' + esc(S.tutor.phone || '') + '" data-change="tutor-phone"></div>' +
       '<div class="hr"></div>' +
+      '<div class="kv"><span class="muted">آخر نسخة احتياطية</span><b>' + (S.meta && S.meta.lastBackup ? esc(A.arDate(S.meta.lastBackup)) : 'لسه مفيش') + '</b></div>' +
       '<div class="row" style="flex-wrap:wrap">' +
-      '<button class="btn sm plain" data-act="export">تصدير نسخة احتياطية</button>' +
+      '<button class="btn sm" data-act="share-backup">نسخة احتياطية</button>' +
+      '<button class="btn sm plain" data-act="export">تنزيل ملف</button>' +
       '<button class="btn sm plain" data-act="pick-import">استيراد نسخة</button>' +
       '<input type="file" id="importFile" accept="application/json,.json" data-change="import" style="display:none">' +
       '</div>' +
       '<div class="hr"></div>' +
       '<button class="btn sm danger wide" data-act="reset">مسح كل البيانات</button>' +
-      '<p class="muted small" style="margin:10px 0 0">البيانات محفوظة على الموبايل ده بس. لو غيّرت الموبايل، صدّر نسخة واستوردها في الجديد.</p>' +
+      '<p class="muted small" style="margin:10px 0 0">البيانات محفوظة على الموبايل ده بس، ومحدش بيشوفها غيرك. خد نسخة كل أسبوع، ولو غيّرت الموبايل استوردها في الجديد.</p>' +
       '</div>';
 
     html += '<div class="card"><div class="muted small">دفتر المدرس · نسخة تجريبية 1.0<br>شغال من غير إنترنت بعد ما تفتحه، ومحتاجش تسجيل دخول.</div></div>';
@@ -1001,8 +1259,16 @@ textarea.report{min-height:180px;font-size:13.5px;line-height:1.7}
     if (!s) return;
     var m = L.studentMonth(S(), s, A.ui.month);
     var def = m.remaining > 0 ? m.remaining : m.expected;
+    var from = s.joined ? L.monthKey(s.joined) : A.ui.month;
+    var months = L.monthsRange(from, L.addMonths(A.ui.month, 1));
+    if (!months.length) months = [A.ui.month];
     A.sheet('<h3>تسجيل دفع · ' + esc(s.name) + '</h3>' +
-      '<div class="kv"><span class="muted">الشهر</span><b>' + esc(L.monthLabel(A.ui.month)) + '</b></div>' +
+      '<div class="field"><label>عن شهر</label><select id="payMonth" data-change="pay-month" data-id="' + s.id + '">' + months.map(function (mm) {
+        var sm = L.studentMonth(S(), s, mm);
+        return '<option value="' + mm + '"' + (mm === A.ui.month ? ' selected' : '') + '>' + esc(L.monthLabel(mm)) +
+          ' — ' + (sm.totalDue > 0 ? 'عليه ' + L.money(sm.totalDue) : 'مسدد') + '</option>';
+      }).join('') + '</select></div>' +
+      '<div class="kv"><span class="muted">الشهر المختار</span><b id="payMonthLabel">' + esc(L.monthLabel(A.ui.month)) + '</b></div>' +
       '<div class="kv"><span class="muted">المطلوب</span><b>' + money(m.expected) + '</b></div>' +
       '<div class="kv"><span class="muted">المدفوع</span><b>' + money(m.paid) + '</b></div>' +
       '<div class="kv"><span class="muted">المتبقي</span><b style="color:var(--danger)">' + money(m.remaining) + '</b></div>' +
@@ -1014,9 +1280,89 @@ textarea.report{min-height:180px;font-size:13.5px;line-height:1.7}
   H['pay-save'] = function (el) {
     var amt = Number((document.getElementById('payAmount') || {}).value);
     var note = ((document.getElementById('payNote') || {}).value || '').trim();
+    var month = (document.getElementById('payMonth') || {}).value || A.ui.month;
     if (!(amt > 0)) { A.toast('اكتب مبلغ أكبر من صفر'); return; }
-    L.addPayment(S(), el.dataset.id, A.ui.month, amt, L.todayISO(), note);
-    save(); A.closeSheet(); refresh(); A.toast('اتسجل الدفع');
+    var before = JSON.stringify(S());
+    var p = L.addPayment(S(), el.dataset.id, month, amt, L.todayISO(), note);
+    save(); refresh();
+    var st = L.getStudent(S(), el.dataset.id);
+    A.sheet('<h3>اتسجل الدفع ✓</h3>' +
+      '<div class="field"><textarea class="report" id="receiptText" rows="8">' + esc(L.receiptText(S(), st, p)) + '</textarea></div>' +
+      '<div class="row" style="flex-wrap:wrap">' +
+      '<button class="btn" data-act="wa-receipt" data-id="' + st.id + '" data-pay="' + p.id + '">ابعت الوصل واتساب</button>' +
+      '<button class="btn plain" data-act="copy-receipt">نسخ</button>' +
+      '<button class="btn plain" data-act="close-sheet">تم</button></div>' +
+      '<div class="hr"></div><button class="btn danger wide" data-act="undo-payment" data-before="' + esc(before) + '">امسح الدفع ده</button>');
+  };
+  H['wa-receipt'] = function (el) {
+    var s = L.getStudent(S(), el.dataset.id);
+    var pay = S().payments.filter(function (x) { return x.id === el.dataset.pay; })[0];
+    var txt = ((document.getElementById('receiptText') || {}).value || '').trim();
+    if (s && pay) openWhatsApp(txt, s.phone);
+  };
+  H['copy-receipt'] = function () {
+    var txt = ((document.getElementById('receiptText') || {}).value || '');
+    if (navigator.clipboard) navigator.clipboard.writeText(txt).then(function () { A.toast('اتنسخ'); });
+    else A.toast('مش متاح النسخ هنا');
+  };
+  H['undo-payment'] = function (el) {
+    A.state = JSON.parse(el.dataset.before);
+    save(); A.closeSheet(); refresh(); A.toast('اتمسح الدفع');
+  };
+  H['statement'] = function (el) {
+    var id = el.dataset.id, s = L.getStudent(S(), id);
+    if (!s) return;
+    A.sheet('<h3>كشف حضور ' + esc(s.name) + '</h3>' +
+      '<div class="field"><textarea class="report" id="statementText" rows="12">' + esc(L.attendanceStatement(S(), id, A.ui.month)) + '</textarea></div>' +
+      '<div class="row" style="flex-wrap:wrap">' +
+      '<button class="btn" data-act="wa-statement" data-id="' + id + '">ابعته واتساب</button>' +
+      '<button class="btn plain" data-act="copy-statement">نسخ</button></div>');
+  };
+  H['wa-statement'] = function (el) {
+    var s = L.getStudent(S(), el.dataset.id);
+    var txt = ((document.getElementById('statementText') || {}).value || '').trim();
+    if (s) openWhatsApp(txt, s.phone);
+  };
+  H['copy-statement'] = function () {
+    var txt = ((document.getElementById('statementText') || {}).value || '');
+    if (navigator.clipboard) navigator.clipboard.writeText(txt).then(function () { A.toast('اتنسخ'); });
+  };
+  H['mark-all'] = function (el) {
+    var before = JSON.stringify(S());
+    L.setAllMarks(S(), el.dataset.group, el.dataset.date, 'p');
+    save(); refresh();
+    A.toast('اتسجل الكل حاضر', { label: 'تراجع', fn: function () { A.state = JSON.parse(before); save(); refresh(); } });
+  };
+  H['debtors'] = function () {
+    var month = A.ui.month;
+    var list = S().students.filter(function (s) { return L.studentMonth(S(), s, month).totalDue > 0; })
+      .sort(function (a, b) { return L.studentMonth(S(), b, month).totalDue - L.studentMonth(S(), a, month).totalDue; });
+    A.sheet('<h3>المتأخرين (' + list.length + ') · ' + esc(L.monthLabel(month)) + '</h3><div class="list">' + list.map(function (s) {
+      var m = L.studentMonth(S(), s, month);
+      return '<div class="item"><div class="grow"><div class="name">' + esc(s.name) + '</div><div class="meta">عليه ' + money(m.totalDue) +
+        (m.arrears > 0 ? ' · سابق ' + money(m.arrears) : '') + '</div></div>' +
+        (s.phone ? '<button class="btn sm ghost" data-act="wa-fee" data-id="' + s.id + '">تذكير</button>' : '<span class="badge due">مفيش رقم</span>') + '</div>';
+    }).join('') + '</div>');
+  };
+  H['clear-sample'] = function () {
+    if (!window.confirm('هتمسح البيانات التجريبية كلها وتبدأ ببياناتك.')) return;
+    var st = L.emptyState();
+    st.tutor = { name: (S().tutor.name || ''), phone: (S().tutor.phone || '') };
+    A.state = st; save(); A.go('home'); A.toast('اتمسحت البيانات التجريبية');
+  };
+  H['del-payment'] = function (el) {
+    var id = el.dataset.id;
+    var before = JSON.stringify(S());
+    S().payments = S().payments.filter(function (p) { return p.id !== id; });
+    save(); refresh();
+    A.toast('اتحذف الدفع', { label: 'تراجع', fn: function () { A.state = JSON.parse(before); save(); refresh(); } });
+  };
+  H['share-backup'] = function () {
+    var data = JSON.stringify(S(), null, 2);
+    var file = new File([data], 'tutor-book-' + L.todayISO() + '.json', { type: 'application/json' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file], title: 'نسخة احتياطية - دفتر المدرس' }).catch(function () { });
+    } else { H['export'](); }
   };
 
   /* ---------- students ---------- */
@@ -1173,6 +1519,8 @@ textarea.report{min-height:180px;font-size:13.5px;line-height:1.7}
     };
     var errs = L.validateGroup(draft, S());
     if (errs.length) { A.toast(errs[0]); return; }
+    var clash = L.scheduleConflicts(S(), draft);
+    if (clash.length && !window.confirm('فيه تعارض في الميعاد مع: ' + clash.map(function (c) { return c.group.name; }).join('، ') + '.\nتحفظ برضه؟')) return;
     if (id) {
       var g = S().groups.filter(function (x) { return x.id === id; })[0];
       Object.assign(g, draft);
@@ -1228,6 +1576,9 @@ textarea.report{min-height:180px;font-size:13.5px;line-height:1.7}
   /* ---------- settings ---------- */
   H['export'] = function () {
     var data = JSON.stringify(S(), null, 2);
+    S().meta = S().meta || {};
+    S().meta.lastBackup = L.todayISO();
+    save();
     var blob = new Blob([data], { type: 'application/json' });
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -1257,6 +1608,14 @@ textarea.report{min-height:180px;font-size:13.5px;line-height:1.7}
       var cnt = document.querySelector('[data-t="ex-count"]');
       if (avg) avg.textContent = st.avg == null ? '—' : L.money(st.avg);
       if (cnt) cnt.textContent = st.count + ' / ' + L.studentsOf(S(), e.groupId).length;
+    }
+    else if (kind === 'pay-month') {
+      var st2 = L.getStudent(S(), t.dataset.id);
+      var mm = L.studentMonth(S(), st2, t.value);
+      var amtEl = document.getElementById('payAmount');
+      if (amtEl) amtEl.value = mm.remaining > 0 ? mm.remaining : mm.expected;
+      var lbl = document.getElementById('payMonthLabel');
+      if (lbl) lbl.textContent = L.monthLabel(t.value);
     }
     else if (kind === 'tutor-name') { S().tutor.name = t.value.trim(); save(); }
     else if (kind === 'tutor-phone') { S().tutor.phone = t.value.trim(); save(); }
