@@ -1,5 +1,5 @@
 /* دفتر المدرس - تخزين مؤقت عشان يفتح من غير نت */
-var CACHE = 'tutorbook-v1';
+var CACHE = 'tutorbook-v2';
 self.addEventListener('install', function (e) {
   self.skipWaiting();
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(['./', './index.html', './manifest.webmanifest', './icon-192.png']); }));
